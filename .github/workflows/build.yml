@@ -1,3 +1,4 @@
+# build recipe v2 (trigger retry) — builds Scene Port Hider (eBPF) for liuqin kernel 6.6.144
 name: Build Scene Port Hider for liuqin
 
 on:
