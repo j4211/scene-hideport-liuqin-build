@@ -1,0 +1,79 @@
+name: Build Scene Port Hider for liuqin
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/build.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout upstream module source
+        uses: actions/checkout@v4
+        with:
+          repository: Andrea-lyz/Scene-Port-Hider-by-eBPF
+          ref: main
+          path: src
+
+      - name: Install host tools
+        run: |
+          sudo apt update
+          sudo apt install -y curl unzip make git clang llvm lld tar xxd zip pkg-config autoconf automake libtool bzip2 xz-utils
+
+      - name: Install bpftool
+        run: |
+          BPFTOOL_VERSION="v7.7.0"
+          curl -fL --retry 3 "https://github.com/libbpf/bpftool/releases/download/${BPFTOOL_VERSION}/bpftool-${BPFTOOL_VERSION}-amd64.tar.gz" -o "$RUNNER_TEMP/bpftool.tar.gz"
+          mkdir -p "$RUNNER_TEMP/bpftool"
+          tar -xzf "$RUNNER_TEMP/bpftool.tar.gz" -C "$RUNNER_TEMP/bpftool"
+          BPFTOOL_PATH="$(find "$RUNNER_TEMP/bpftool" -type f -name bpftool | head -n 1)"
+          chmod +x "$BPFTOOL_PATH"
+          echo "BPFTOOL=$BPFTOOL_PATH" >> "$GITHUB_ENV"
+          "$BPFTOOL_PATH" version
+
+      - name: Cache Android arm64 dependencies
+        uses: actions/cache@v4
+        with:
+          path: ~/hideport-deps
+          key: hideport-deps-r25c-${{ runner.os }}-${{ hashFiles('src/build_deps_android.sh') }}
+
+      - name: Fetch liuqin device kernel BTF
+        run: |
+          curl -fL --retry 5 --retry-delay 3 -o "$RUNNER_TEMP/vmlinux.btf.gz" "https://envs.sh/BjkqhufG.gz"
+          mkdir -p src/btf
+          gzip -dc "$RUNNER_TEMP/vmlinux.btf.gz" > src/btf/vmlinux.btf
+          echo "1fa77d4cb1c750cf5eb169bd97854b64bcee0fb2bd31fd0a8b76e3ac6ff9d319  src/btf/vmlinux.btf" | sha256sum -c -
+          xxd -p -l 4 src/btf/vmlinux.btf
+          ls -l src/btf/vmlinux.btf
+
+      - name: Build module from BTF
+        working-directory: src
+        run: bash tools/build_from_btf.sh
+
+      - name: Show module zip
+        run: ls -lh hideSceneport_module.zip
+
+      - name: Upload workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ScenePortHider_liuqin
+          path: hideSceneport_module.zip
+          if-no-files-found: error
+
+      - name: Publish GitHub Release
+        if: success()
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v2.0.3-liuqin-${{ github.run_number }}
+          name: Scene Port Hider for liuqin (6.6.144 abogki) run ${{ github.run_number }}
+          body: |
+            Built by GitHub Actions from upstream Andrea-lyz/Scene-Port-Hider-by-eBPF.
+            Target kernel BTF SHA-256: 1fa77d4cb1c750cf5eb169bd97854b64bcee0fb2bd31fd0a8b76e3ac6ff9d319
+            Device: Xiaomi Pad 6 Pro (liuqin), kernel 6.6.144-android15-8-g6c93f14f14f5-abogki261129001-4k
+          files: hideSceneport_module.zip
